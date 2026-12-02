@@ -6,6 +6,10 @@
 
 `test/sparklinekit/line_test.gleam`, `bar_test.gleam`, `png_test.gleam` and `unicode_test.gleam` check each renderer and option with fixed inputs, `color_test.gleam` checks which colours are accepted and that every renderer rejects the same ones, `readme_test.gleam` runs the README examples, and `doc_examples_test.gleam` checks the examples in the doc comments. Each fixed bug keeps its reproduction in `test/sparklinekit/qa/deep_test.gleam`, `deep2_test.gleam` or a `regression_*_test.gleam` file.
 
+## Public API
+
+`test/public_api.txt` lists every public type, constructor, constant and function signature, written by `scripts/public_api.py` from `gleam export package-interface`. CI and `just public-api-check` fail when the API no longer matches the file, so a removed function, a changed signature or a new constructor shows up in review. After an intended change, run `just public-api-update` and commit the file.
+
 ## Boundary values
 
 `test/sparklinekit/qa/boundary_test.gleam` covers empty, single-value, all-equal, all-negative, mixed-sign and very large or very small series, and sizes, gaps, stroke widths and smoothing factors at and beyond their limits. `test/sparklinekit/edge_test.gleam` adds values up to the largest Float, Infinity and NaN (made through `edge_ffi.mjs` on JavaScript, the only target that can produce them), sizes of 0, 1 and below, the block level boundaries, and a PNG big enough to need several stored DEFLATE blocks.

@@ -1,0 +1,35 @@
+// Public API of sparklinekit, from `gleam export package-interface`.
+// Regenerate with `python3 scripts/public_api.py update` and review the diff:
+// a removed or changed line breaks callers, and so does a new constructor.
+
+module sparklinekit
+  type Area
+    NoArea
+    SolidArea
+    GradientArea
+  type BarOptions
+    BarOptions(width: Int, height: Int, theme: Theme, gap: Float, corner_radius: Float)
+  type InvalidColor
+    InvalidColor(field: String, value: String)
+  type LineOptions
+    LineOptions(width: Int, height: Int, theme: Theme, stroke_width: Float, smoothing: Float, area: Area, spot_radius: Float, spot_color: gleam/option.Option(String))
+  type Theme
+    Theme(foreground: String, background: String, area: gleam/option.Option(String), negative: String)
+  const amber: Theme
+  const crimson: Theme
+  const default_bar_options: BarOptions
+  const default_line_options: LineOptions
+  const default_theme: Theme
+  const forest: Theme
+  const midnight: Theme
+  const mono: Theme
+  const neon: Theme
+  const ocean: Theme
+  const pastel: Theme
+  const slate: Theme
+  const sunset: Theme
+  fn bar_png(List(Float), BarOptions) -> Result(BitArray, InvalidColor)
+  fn bar_svg(List(Float), BarOptions) -> Result(String, InvalidColor)
+  fn blocks(List(Float)) -> String
+  fn line_png(List(Float), LineOptions) -> Result(BitArray, InvalidColor)
+  fn line_svg(List(Float), LineOptions) -> Result(String, InvalidColor)
