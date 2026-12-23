@@ -13,6 +13,7 @@ import gleam/dict.{type Dict}
 import gleam/float
 import gleam/int
 import gleam/list
+import gleam/result
 import sparklinekit/internal/color.{type Rgba}
 
 /// A 2-D drawing surface backed by a sparse pixel map.
@@ -41,12 +42,11 @@ fn put(canvas: Canvas, x: Int, y: Int, colour: Rgba) -> Canvas {
   case in_bounds(canvas, x, y) {
     False -> canvas
     True -> {
-      let existing = current_at(canvas, x, y)
-      let blended = color.over(colour, existing)
       let row = case dict.get(canvas.pixels, y) {
-        Ok(r) -> r
-        Error(_) -> dict.new()
+        Ok(row) -> row
+        Error(Nil) -> dict.new()
       }
+      let blended = color.over(colour, pixel_at(row, x, canvas.background))
       let row = dict.insert(row, x, blended)
       Canvas(..canvas, pixels: dict.insert(canvas.pixels, y, row))
     }
@@ -158,8 +158,7 @@ fn inside_shape(shape: Shape, x: Float, y: Float) -> Bool {
 
 /// Draw an anti-aliased line from `(x0, y0)` to `(x1, y1)` using
 /// Xiaolin Wu's algorithm, with `thickness` user units of stroke
-/// width centred on the geometric line. `thickness <= 0` is treated
-/// as a hairline (`thickness = 1.0`).
+/// width centred on the geometric line.
 pub fn draw_line(
   canvas: Canvas,
   x0: Float,
@@ -169,36 +168,31 @@ pub fn draw_line(
   thickness: Float,
   colour: Rgba,
 ) -> Canvas {
-  let actual_thickness = case thickness >. 0.0 {
-    True -> thickness
-    False -> 1.0
-  }
   let dx = x1 -. x0
   let dy = y1 -. y0
   let steep = float.absolute_value(dy) >. float.absolute_value(dx)
-  let #(x0_, y0_, x1_, y1_) = case steep {
+  let #(major0, minor0, major1, minor1) = case steep {
     True -> #(y0, x0, y1, x1)
     False -> #(x0, y0, x1, y1)
   }
-  let #(x0_, y0_, x1_, y1_) = case x0_ >. x1_ {
-    True -> #(x1_, y1_, x0_, y0_)
-    False -> #(x0_, y0_, x1_, y1_)
+  let #(major0, minor0, major1, minor1) = case major0 >. major1 {
+    True -> #(major1, minor1, major0, minor0)
+    False -> #(major0, minor0, major1, minor1)
   }
-  let new_dx = x1_ -. x0_
-  let new_dy = y1_ -. y0_
-  let gradient = case new_dx == 0.0 {
+  let major_length = major1 -. major0
+  let minor_length = minor1 -. minor0
+  let gradient = case major_length == 0.0 {
     True -> 1.0
-    False -> new_dy /. new_dx
+    False -> minor_length /. major_length
   }
-  let start_x = float.round(x0_)
-  let end_x = float.round(x1_)
-  let half_thick = actual_thickness /. 2.0
+  let start_major = float.round(major0)
+  let end_major = float.round(major1)
+  let half_thick = thickness /. 2.0
   do_wu_line(
     canvas,
-    start_x,
-    end_x,
-    int.to_float(start_x),
-    y0_ +. gradient *. { int.to_float(start_x) -. x0_ },
+    start_major,
+    end_major,
+    minor0 +. gradient *. { int.to_float(start_major) -. major0 },
     gradient,
     steep,
     half_thick,
@@ -216,22 +210,14 @@ pub fn fill_circle(
   radius: Float,
   colour: Rgba,
 ) -> Canvas {
-  case radius <=. 0.0 {
-    True -> canvas
-    False -> {
-      let x0 = float.round(cx -. radius -. 1.0)
-      let x1 = float.round(cx +. radius +. 1.0)
-      let y0 = float.round(cy -. radius -. 1.0)
-      let y1 = float.round(cy +. radius +. 1.0)
-      let xs = range(x0, x1)
-      range(y0, y1)
-      |> list.fold(canvas, fn(c, y) {
-        list.fold(xs, c, fn(c2, x) {
-          plot_disc_pixel(c2, x, y, cx, cy, radius, colour)
-        })
-      })
-    }
-  }
+  let x0 = float.round(cx -. radius -. 1.0)
+  let x1 = float.round(cx +. radius +. 1.0)
+  let y0 = float.round(cy -. radius -. 1.0)
+  let y1 = float.round(cy +. radius +. 1.0)
+  let xs = range(x0, x1)
+  use canvas, y <- list.fold(range(y0, y1), canvas)
+  use canvas, x <- list.fold(xs, canvas)
+  plot_disc_pixel(canvas, x, y, cx, cy, radius, colour)
 }
 
 fn plot_disc_pixel(
@@ -245,29 +231,13 @@ fn plot_disc_pixel(
 ) -> Canvas {
   let dx = int.to_float(x) +. 0.5 -. cx
   let dy = int.to_float(y) +. 0.5 -. cy
-  let dist = float_sqrt(dx *. dx +. dy *. dy)
-  let coverage = case dist <=. radius -. 0.5 {
-    True -> 1.0
-    False ->
-      case dist >=. radius +. 0.5 {
-        True -> 0.0
-        False -> radius +. 0.5 -. dist
-      }
-  }
+  // The sum of two squares is never negative, so the root always exists.
+  let distance = float.square_root(dx *. dx +. dy *. dy) |> result.unwrap(0.0)
+  // Above 1.0 inside the disc, which `with_alpha` clamps.
+  let coverage = radius +. 0.5 -. distance
   case coverage >. 0.0 {
     False -> canvas
     True -> put(canvas, x, y, color.with_alpha(colour, factor: coverage))
-  }
-}
-
-fn float_sqrt(value: Float) -> Float {
-  case value <=. 0.0 {
-    True -> 0.0
-    False ->
-      case float.square_root(value) {
-        Ok(v) -> v
-        Error(_) -> 0.0
-      }
   }
 }
 
@@ -294,42 +264,32 @@ pub fn to_grid(canvas: Canvas) -> List(List(Rgba)) {
   range(0, canvas.height - 1)
   |> list.map(fn(y) {
     case dict.get(canvas.pixels, y) {
-      Error(_) -> list.map(xs, fn(_) { canvas.background })
-      Ok(row) ->
-        list.map(xs, fn(x) {
-          case dict.get(row, x) {
-            Ok(c) -> c
-            Error(_) -> canvas.background
-          }
-        })
+      Error(Nil) -> list.map(xs, fn(_) { canvas.background })
+      Ok(row) -> list.map(xs, pixel_at(row, _, canvas.background))
     }
   })
 }
 
-/// Returns the integers from `lo` to `hi`, both included, or `[]` when
-/// `lo > hi`.
-pub fn range(lo: Int, hi: Int) -> List(Int) {
-  case lo > hi {
+/// Returns the integers from `first` to `last`, both included, or `[]` when
+/// `first > last`.
+pub fn range(first: Int, last: Int) -> List(Int) {
+  case first > last {
     True -> []
-    False -> do_range(hi, lo, [])
+    False -> do_range(last, first, [])
   }
 }
 
-fn do_range(current: Int, lo: Int, acc: List(Int)) -> List(Int) {
-  case current < lo {
+fn do_range(current: Int, first: Int, acc: List(Int)) -> List(Int) {
+  case current < first {
     True -> acc
-    False -> do_range(current - 1, lo, [current, ..acc])
+    False -> do_range(current - 1, first, [current, ..acc])
   }
 }
 
-fn current_at(canvas: Canvas, x: Int, y: Int) -> Rgba {
-  case dict.get(canvas.pixels, y) {
-    Error(_) -> canvas.background
-    Ok(row) ->
-      case dict.get(row, x) {
-        Ok(c) -> c
-        Error(_) -> canvas.background
-      }
+fn pixel_at(row: Dict(Int, Rgba), x: Int, background: Rgba) -> Rgba {
+  case dict.get(row, x) {
+    Ok(colour) -> colour
+    Error(Nil) -> background
   }
 }
 
@@ -341,7 +301,6 @@ fn do_wu_line(
   canvas: Canvas,
   major: Int,
   end_major: Int,
-  raw_major: Float,
   minor_centre: Float,
   gradient: Float,
   steep: Bool,
@@ -364,7 +323,6 @@ fn do_wu_line(
         updated,
         major + 1,
         end_major,
-        raw_major +. 1.0,
         minor_centre +. gradient,
         gradient,
         steep,
@@ -383,45 +341,27 @@ fn plot_perpendicular(
   half_thick: Float,
   colour: Rgba,
 ) -> Canvas {
-  let minor_lo = float.floor(minor_centre -. half_thick)
-  let minor_hi = float.ceiling(minor_centre +. half_thick)
-  let lo_i = float.round(minor_lo)
-  let hi_i = float.round(minor_hi)
-  range(lo_i, hi_i)
-  |> list.fold(canvas, fn(c, minor) {
-    let coverage = pixel_coverage(int.to_float(minor), minor_centre, half_thick)
-    case coverage >. 0.0 {
-      False -> c
-      True -> {
-        let tinted = color.with_alpha(colour, factor: coverage)
-        let #(px, py) = case steep {
-          True -> #(minor, major)
-          False -> #(major, minor)
-        }
-        put(c, px, py, tinted)
-      }
-    }
-  })
+  let first = float.round(float.floor(minor_centre -. half_thick))
+  let last = float.round(float.ceiling(minor_centre +. half_thick))
+  use canvas, minor <- list.fold(range(first, last), canvas)
+  let coverage = pixel_coverage(int.to_float(minor), minor_centre, half_thick)
+  case coverage >. 0.0, steep {
+    False, _ -> canvas
+    True, True ->
+      put(canvas, minor, major, color.with_alpha(colour, factor: coverage))
+    True, False ->
+      put(canvas, major, minor, color.with_alpha(colour, factor: coverage))
+  }
 }
 
+// The length two intervals share: the pixel around `pixel_centre`, and the
+// stroke around `line_centre`. Zero or less when they do not meet, and at
+// most 1.0, the length of a pixel.
 fn pixel_coverage(
   pixel_centre: Float,
   line_centre: Float,
   half_thick: Float,
 ) -> Float {
-  let pixel_lo = pixel_centre -. 0.5
-  let pixel_hi = pixel_centre +. 0.5
-  let band_lo = line_centre -. half_thick
-  let band_hi = line_centre +. half_thick
-  let overlap_lo = float.max(pixel_lo, band_lo)
-  let overlap_hi = float.min(pixel_hi, band_hi)
-  let overlap = overlap_hi -. overlap_lo
-  case overlap <=. 0.0 {
-    True -> 0.0
-    False ->
-      case overlap >=. 1.0 {
-        True -> 1.0
-        False -> overlap
-      }
-  }
+  float.min(pixel_centre +. 0.5, line_centre +. half_thick)
+  -. float.max(pixel_centre -. 0.5, line_centre -. half_thick)
 }

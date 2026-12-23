@@ -249,3 +249,15 @@ pub fn alpha_is_written_as_an_opacity_test() {
     render.bar_svg(values, bar(sparklinekit.Theme(..theme, negative: "#ABC")))
   assert string.contains(svg, "fill=\"#ABC\"")
 }
+
+// A short form stands for the long one with every digit doubled, in the
+// pixels as well.
+pub fn short_forms_double_every_digit_test() {
+  let background = fn(colour) {
+    let theme =
+      sparklinekit.Theme(..sparklinekit.default_theme, background: colour)
+    render.bar_png([], bar(theme))
+  }
+  assert background("#1a3") == background("#11aa33")
+  assert background("#1a38") == background("#11aa3388")
+}

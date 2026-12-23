@@ -451,8 +451,8 @@ fn check_spot(
 }
 
 // The y range the line is drawn in, inset so the stroke and the dot stay
-// inside the canvas: #(top, bottom, middle).
-fn y_window(options: LineOptions) -> #(Float, Float, Float) {
+// inside the canvas: #(top, bottom).
+fn y_window(options: LineOptions) -> #(Float, Float) {
   let width = int.to_float(options.width)
   let height = int.to_float(options.height)
   let inset =
@@ -460,21 +460,22 @@ fn y_window(options: LineOptions) -> #(Float, Float, Float) {
     |> float.max(1.0)
     |> float.min(width /. 2.0)
     |> float.min(height /. 2.0)
-  let top = inset
-  let bottom = float.max(height -. inset, top)
-  #(top, bottom, { top +. bottom } /. 2.0)
+  #(inset, float.max(height -. inset, inset))
 }
 
 fn line_points(
   values: List(Float),
   options: LineOptions,
 ) -> List(#(Float, Float)) {
-  let #(top, bottom, middle) = y_window(options)
+  let #(top, bottom) = y_window(options)
   let left = top
   let usable_width = float.max(int.to_float(options.width) -. 2.0 *. left, 0.0)
   case values {
     [] -> []
-    [_] -> [#(left, middle), #(left +. usable_width, middle)]
+    [_] -> {
+      let middle = { top +. bottom } /. 2.0
+      [#(left, middle), #(left +. usable_width, middle)]
+    }
     _ -> {
       let #(lo, hi) = scale.min_max(values)
       let step = usable_width /. int.to_float(list.length(values) - 1)
@@ -508,7 +509,7 @@ fn area_baseline(values: List(Float), options: LineOptions) -> Float {
     True, _ -> height
     _, True -> 0.0
     _, _ -> {
-      let #(top, bottom, _) = y_window(options)
+      let #(top, bottom) = y_window(options)
       y_for(0.0, lo, hi, top, bottom)
     }
   }
@@ -1069,22 +1070,15 @@ fn bar_rects(values: List(Float), options: BarOptions) -> List(Rect) {
   let y_min = float.min(lo, 0.0)
   let y_max = float.max(hi, 0.0)
   use value, i <- list.index_map(values)
-  let x = int.to_float(i) *. step +. margin
-  case lo == hi || y_max <=. y_min {
+  let #(y, bar_height) = case lo == hi {
     // A constant series fills half the height instead of all of it, so it
     // does not look like the maximum of some wider range. Negative bars
     // hang from the top.
     True ->
-      Rect(
-        x:,
-        y: case value <. 0.0 {
-          True -> 0.0
-          False -> height /. 2.0
-        },
-        width: bar_width,
-        height: height /. 2.0,
-        value:,
-      )
+      case value <. 0.0 {
+        True -> #(0.0, height /. 2.0)
+        False -> #(height /. 2.0, height /. 2.0)
+      }
     False -> {
       let zero_y = height -. scale.unit(0.0, y_min, y_max) *. height
       let value_y = height -. scale.unit(value, y_min, y_max) *. height
@@ -1093,14 +1087,18 @@ fn bar_rects(values: List(Float), options: BarOptions) -> List(Rect) {
         False -> #(zero_y, value_y -. zero_y)
       }
       case bar_height >. min_bar_height {
-        True -> Rect(x:, y:, width: bar_width, height: bar_height, value:)
-        False -> {
-          let #(y, bar_height) = hairline(value, zero_y, height)
-          Rect(x:, y:, width: bar_width, height: bar_height, value:)
-        }
+        True -> #(y, bar_height)
+        False -> #(hairline_y(value, zero_y, height), min_bar_height)
       }
     }
   }
+  Rect(
+    x: int.to_float(i) *. step +. margin,
+    y:,
+    width: bar_width,
+    height: bar_height,
+    value:,
+  )
 }
 
 // The width of each bar and its left edge in its share of the width. Each
@@ -1115,17 +1113,15 @@ fn bar_layout(count: Int, options: BarOptions) -> #(Float, Float, Float) {
   }
 }
 
-// A bar of `min_bar_height` at zero, above it for values of zero or more
-// and below it for negative values, unless that would leave the canvas.
-fn hairline(value: Float, zero_y: Float, height: Float) -> #(Float, Float) {
+// The top of a bar of `min_bar_height` at zero, above it for values of zero
+// or more and below it for negative values, unless that would leave the
+// canvas.
+fn hairline_y(value: Float, zero_y: Float, height: Float) -> Float {
   let above_fits = zero_y >=. min_bar_height
   let below_fits = height -. zero_y >=. min_bar_height
   case value >=. 0.0, above_fits, below_fits {
-    True, True, _ | False, _, False -> #(
-      zero_y -. min_bar_height,
-      min_bar_height,
-    )
-    True, False, _ | False, _, True -> #(zero_y, min_bar_height)
+    True, True, _ | False, _, False -> zero_y -. min_bar_height
+    True, False, _ | False, _, True -> zero_y
   }
 }
 

@@ -39,24 +39,14 @@ pub fn min_max(values: List(Float)) -> #(Float, Float) {
   }
 }
 
-/// Where `value` lies between `min` (0.0) and `max` (1.0), with every
-/// argument read with `finite`. A range with `max <= min` puts every value
-/// at `0.5`, which is what draws a constant series as a flat line.
+/// Where `value`, read with `finite`, lies between `min` (0.0) and `max`
+/// (1.0). `min` and `max` are finite, `min` is less than `max`, and `value`
+/// is one of them or between them.
 pub fn unit(value: Float, min: Float, max: Float) -> Float {
   let value = finite(value)
-  let min = finite(min)
-  let max = finite(max)
-  case max >. min {
-    False -> 0.5
-    True -> {
-      let large =
-        float.absolute_value(value) >. halve_above
-        || float.absolute_value(min) >. halve_above
-        || float.absolute_value(max) >. halve_above
-      case large {
-        True -> { value /. 2.0 -. min /. 2.0 } /. { max /. 2.0 -. min /. 2.0 }
-        False -> { value -. min } /. { max -. min }
-      }
-    }
+  let large = min <. 0.0 -. halve_above || max >. halve_above
+  case large {
+    True -> { value /. 2.0 -. min /. 2.0 } /. { max /. 2.0 -. min /. 2.0 }
+    False -> { value -. min } /. { max -. min }
   }
 }
