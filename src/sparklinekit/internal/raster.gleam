@@ -171,28 +171,28 @@ pub fn draw_line(
   let dx = x1 -. x0
   let dy = y1 -. y0
   let steep = float.absolute_value(dy) >. float.absolute_value(dx)
-  let #(x0_, y0_, x1_, y1_) = case steep {
+  let #(major0, minor0, major1, minor1) = case steep {
     True -> #(y0, x0, y1, x1)
     False -> #(x0, y0, x1, y1)
   }
-  let #(x0_, y0_, x1_, y1_) = case x0_ >. x1_ {
-    True -> #(x1_, y1_, x0_, y0_)
-    False -> #(x0_, y0_, x1_, y1_)
+  let #(major0, minor0, major1, minor1) = case major0 >. major1 {
+    True -> #(major1, minor1, major0, minor0)
+    False -> #(major0, minor0, major1, minor1)
   }
-  let new_dx = x1_ -. x0_
-  let new_dy = y1_ -. y0_
-  let gradient = case new_dx == 0.0 {
+  let major_length = major1 -. major0
+  let minor_length = minor1 -. minor0
+  let gradient = case major_length == 0.0 {
     True -> 1.0
-    False -> new_dy /. new_dx
+    False -> minor_length /. major_length
   }
-  let start_x = float.round(x0_)
-  let end_x = float.round(x1_)
+  let start_major = float.round(major0)
+  let end_major = float.round(major1)
   let half_thick = thickness /. 2.0
   do_wu_line(
     canvas,
-    start_x,
-    end_x,
-    y0_ +. gradient *. { int.to_float(start_x) -. x0_ },
+    start_major,
+    end_major,
+    minor0 +. gradient *. { int.to_float(start_major) -. major0 },
     gradient,
     steep,
     half_thick,
@@ -270,19 +270,19 @@ pub fn to_grid(canvas: Canvas) -> List(List(Rgba)) {
   })
 }
 
-/// Returns the integers from `lo` to `hi`, both included, or `[]` when
-/// `lo > hi`.
-pub fn range(lo: Int, hi: Int) -> List(Int) {
-  case lo > hi {
+/// Returns the integers from `first` to `last`, both included, or `[]` when
+/// `first > last`.
+pub fn range(first: Int, last: Int) -> List(Int) {
+  case first > last {
     True -> []
-    False -> do_range(hi, lo, [])
+    False -> do_range(last, first, [])
   }
 }
 
-fn do_range(current: Int, lo: Int, acc: List(Int)) -> List(Int) {
-  case current < lo {
+fn do_range(current: Int, first: Int, acc: List(Int)) -> List(Int) {
+  case current < first {
     True -> acc
-    False -> do_range(current - 1, lo, [current, ..acc])
+    False -> do_range(current - 1, first, [current, ..acc])
   }
 }
 
@@ -341,35 +341,27 @@ fn plot_perpendicular(
   half_thick: Float,
   colour: Rgba,
 ) -> Canvas {
-  let minor_lo = float.floor(minor_centre -. half_thick)
-  let minor_hi = float.ceiling(minor_centre +. half_thick)
-  let lo_i = float.round(minor_lo)
-  let hi_i = float.round(minor_hi)
-  range(lo_i, hi_i)
-  |> list.fold(canvas, fn(c, minor) {
-    let coverage = pixel_coverage(int.to_float(minor), minor_centre, half_thick)
-    case coverage >. 0.0 {
-      False -> c
-      True -> {
-        let tinted = color.with_alpha(colour, factor: coverage)
-        let #(px, py) = case steep {
-          True -> #(minor, major)
-          False -> #(major, minor)
-        }
-        put(c, px, py, tinted)
-      }
-    }
-  })
+  let first = float.round(float.floor(minor_centre -. half_thick))
+  let last = float.round(float.ceiling(minor_centre +. half_thick))
+  use canvas, minor <- list.fold(range(first, last), canvas)
+  let coverage = pixel_coverage(int.to_float(minor), minor_centre, half_thick)
+  case coverage >. 0.0, steep {
+    False, _ -> canvas
+    True, True ->
+      put(canvas, minor, major, color.with_alpha(colour, factor: coverage))
+    True, False ->
+      put(canvas, major, minor, color.with_alpha(colour, factor: coverage))
+  }
 }
 
+// The length two intervals share: the pixel around `pixel_centre`, and the
+// stroke around `line_centre`. Zero or less when they do not meet, and at
+// most 1.0, the length of a pixel.
 fn pixel_coverage(
   pixel_centre: Float,
   line_centre: Float,
   half_thick: Float,
 ) -> Float {
-  let pixel_lo = pixel_centre -. 0.5
-  let pixel_hi = pixel_centre +. 0.5
-  let band_lo = line_centre -. half_thick
-  let band_hi = line_centre +. half_thick
-  float.min(pixel_hi, band_hi) -. float.max(pixel_lo, band_lo)
+  float.min(pixel_centre +. 0.5, line_centre +. half_thick)
+  -. float.max(pixel_centre -. 0.5, line_centre -. half_thick)
 }

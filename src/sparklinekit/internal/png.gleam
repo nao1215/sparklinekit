@@ -44,15 +44,10 @@ pub fn encode(
   |> byte_list_to_bit_array
 }
 
+// Each row starts with a filter byte of 0, for no filter.
 fn build_scanlines(rows: List(List(Rgba))) -> List(Int) {
-  do_build_scanlines(rows, [])
-}
-
-fn do_build_scanlines(rows: List(List(Rgba)), acc: List(Int)) -> List(Int) {
-  case rows {
-    [] -> list.reverse(acc)
-    [row, ..rest] -> do_build_scanlines(rest, prepend_row(row, [0, ..acc]))
-  }
+  list.fold(rows, [], fn(acc, row) { prepend_row(row, [0, ..acc]) })
+  |> list.reverse
 }
 
 fn prepend_row(row: List(Rgba), acc: List(Int)) -> List(Int) {
@@ -64,15 +59,11 @@ fn prepend_row(row: List(Rgba), acc: List(Int)) -> List(Int) {
 
 fn zlib_store(data: List(Int)) -> List(Int) {
   let checksum = adler32(data)
-  list.append([120, 1], deflate_store_blocks(data))
+  list.append([120, 1], deflate_store_blocks(data, []))
   |> list.append(u32_bytes(checksum))
 }
 
-fn deflate_store_blocks(data: List(Int)) -> List(Int) {
-  do_deflate_store_blocks(data, [])
-}
-
-fn do_deflate_store_blocks(data: List(Int), acc: List(Int)) -> List(Int) {
+fn deflate_store_blocks(data: List(Int), acc: List(Int)) -> List(Int) {
   case data {
     [] -> list.reverse(acc)
     _ -> {
@@ -90,7 +81,7 @@ fn do_deflate_store_blocks(data: List(Int), acc: List(Int)) -> List(Int) {
         low_byte(complement),
         high_byte(complement),
       ]
-      do_deflate_store_blocks(
+      deflate_store_blocks(
         rest,
         prepend_reversed(list.append(header, chunk_bytes), acc),
       )
