@@ -90,6 +90,12 @@ pub fn tiny_values_keep_their_order_test() {
   assert sparklinekit.blocks([5.0e-324, 1.0e-323]) == "▁█"
 }
 
+// The smallest Floats lose their last bit when halved, so only large
+// ranges may be.
+pub fn smallest_floats_are_not_halved_test() {
+  assert sparklinekit.blocks([0.0, 5.0e-324, 1.5e-323]) == "▁▃█"
+}
+
 pub fn sizes_below_one_are_drawn_as_one_test() {
   let values = [1.0, -3.0, 2.0]
   list.each([0, -1, -500], fn(size) {

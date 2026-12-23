@@ -276,6 +276,32 @@ pub fn spot_keeps_its_rim_off_the_pixel_grid_test() {
     ]
 }
 
+// The centres of the outermost pixels in the row of a dot are exactly half
+// a pixel outside its rim. They are not drawn, so they keep the colour of a
+// fully transparent background.
+pub fn pixels_on_the_rim_of_a_spot_are_left_alone_test() {
+  let row =
+    render.line_png(
+      [1.0],
+      sparklinekit.LineOptions(
+        ..sparklinekit.default_line_options,
+        width: 12,
+        height: 11,
+        theme: sparklinekit.Theme(..see_through_theme, foreground: "none"),
+        spot_radius: 2.0,
+        spot_color: option.Some("#112233"),
+      ),
+    )
+    |> output_snapshot_test.pixels
+    |> string.split("\n")
+    |> list.drop(5)
+    |> list.first
+  assert row
+    == Ok(
+      "FF000000 FF000000 FF000000 FF000000 FF000000 FF000000 FF000000 112233FF 112233FF 112233FF 112233FF FF000000",
+    )
+}
+
 // Below and above a rounded corner the left edge of a bar is covered by
 // the exact share of the pixel, here 0.7 of each pixel of the first
 // column, from the row where the corner ends to the row where the next
