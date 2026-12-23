@@ -44,25 +44,23 @@
 
 `gleam run -m metamon/mutation` changes one operator, `!` or boolean literal in a module under `src/` at a time and runs `gleam test --target erlang` on each change. `.github/workflows/mutation.yml` mutates the modules a pull request or push changes and fails on a survivor that `doc/mutation/baseline.json` does not list; the weekly run mutates every module. `just mutation` runs it locally and `just mutation-record` records the baseline. The score is (killed + timed out) / (killed + timed out + lived).
 
-The first run (2026-11-27) scored 77.7% with 69 survivors. Tests were then added for a zero stroke width, the inset on a canvas smaller than the dot, areas of series whose minimum or maximum is exactly zero, gradient areas above and below zero, a corner radius beyond half the bar width, constant zero bars, a gap that leaves no room for the bars, hairline bars at the edge of the canvas, partly covered pixels and untouched pixels over a transparent background, the edges next to a rounded corner and the rim of a dot off the pixel grid, and the score rose to 85.4%. The 45 survivors left change nothing on Erlang:
+The first run (2026-11-27) scored 77.7% with 69 survivors. Tests were then added for a zero stroke width, the inset on a canvas smaller than the dot, areas of series whose minimum or maximum is exactly zero, gradient areas above and below zero, a corner radius beyond half the bar width, constant zero bars, a gap that leaves no room for the bars, hairline bars at the edge of the canvas, partly covered pixels and untouched pixels over a transparent background, the edges next to a rounded corner and the rim of a dot off the pixel grid, and the score rose to 85.4%. On 2026-12-23 the checks for cases the renderers never produce were removed from the code, tests were added for short hex colours, pixels that a dot or a line only touches, a range with one large end and the smallest floats, and the score rose to 90.2%. The 30 survivors left change nothing on Erlang:
 
-- Guards for a case the callers never produce (9): an area or a segment of zero size, a dot of radius zero, a stroke of zero thickness, and a value range whose ends are equal.
-- Comparisons whose two sides give the same result at the boundary (13): a pixel exactly on the area baseline, on a dot rim, on a segment end or covered exactly 0 or 1, a zero value or a bar exactly one pixel high, the square root of zero, a fully transparent blend, and a line at exactly 45 degrees.
+- Guards for an area or a segment of zero size and for a dot of radius zero (6).
+- Comparisons whose two sides give the same result at the boundary (7): a pixel exactly on the area baseline or on a segment end, a zero value or a bar exactly one pixel high, a fully transparent blend, and a line at exactly 45 degrees or of zero length.
 - Writes the image never shows (7): pixels outside the canvas, which the PNG never reads, and cells past the end of a shape, which have zero coverage.
 - Corner sampling (5): no sample point lies exactly on an edge or on the rim of a corner.
-- `internal/scale` (7): halving large values is exact in binary floating point, and the NaN check in `finite` cannot fail on Erlang.
-- `internal/png` (2): a width or height of exactly 1 is kept as 1 by both branches.
+- `internal/scale` (4): halving large values is exact in binary floating point, and the NaN check in `finite` cannot fail on Erlang.
 - The right end of the box a dot is drawn in (1): the dot is always a whole number of pixels from the right edge, so the pixels it drops are never covered.
-- An unused loop argument in the line rasteriser (1).
 
 <!-- mutation:start -->
 | Module | Killed | Lived | Timed out | Score |
 |---|---:|---:|---:|---:|
-| `sparklinekit` | 119 | 12 | 0 | 90.8% |
-| `sparklinekit/internal/color` | 23 | 1 | 0 | 95.8% |
+| `sparklinekit` | 119 | 11 | 0 | 91.5% |
+| `sparklinekit/internal/color` | 36 | 1 | 0 | 97.3% |
 | `sparklinekit/internal/format` | 5 | 0 | 0 | 100.0% |
-| `sparklinekit/internal/png` | 9 | 2 | 2 | 84.6% |
-| `sparklinekit/internal/raster` | 94 | 22 | 0 | 81.0% |
-| `sparklinekit/internal/scale` | 12 | 8 | 0 | 60.0% |
-| all | 262 | 45 | 2 | 85.4% |
+| `sparklinekit/internal/png` | 11 | 0 | 0 | 100.0% |
+| `sparklinekit/internal/raster` | 92 | 14 | 0 | 86.8% |
+| `sparklinekit/internal/scale` | 14 | 4 | 0 | 77.8% |
+| all | 277 | 30 | 0 | 90.2% |
 <!-- mutation:end -->
