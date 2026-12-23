@@ -13,6 +13,7 @@ import gleam/dict.{type Dict}
 import gleam/float
 import gleam/int
 import gleam/list
+import gleam/result
 import sparklinekit/internal/color.{type Rgba}
 
 /// A 2-D drawing surface backed by a sparse pixel map.
@@ -158,8 +159,7 @@ fn inside_shape(shape: Shape, x: Float, y: Float) -> Bool {
 
 /// Draw an anti-aliased line from `(x0, y0)` to `(x1, y1)` using
 /// Xiaolin Wu's algorithm, with `thickness` user units of stroke
-/// width centred on the geometric line. `thickness <= 0` is treated
-/// as a hairline (`thickness = 1.0`).
+/// width centred on the geometric line.
 pub fn draw_line(
   canvas: Canvas,
   x0: Float,
@@ -169,10 +169,6 @@ pub fn draw_line(
   thickness: Float,
   colour: Rgba,
 ) -> Canvas {
-  let actual_thickness = case thickness >. 0.0 {
-    True -> thickness
-    False -> 1.0
-  }
   let dx = x1 -. x0
   let dy = y1 -. y0
   let steep = float.absolute_value(dy) >. float.absolute_value(dx)
@@ -192,12 +188,11 @@ pub fn draw_line(
   }
   let start_x = float.round(x0_)
   let end_x = float.round(x1_)
-  let half_thick = actual_thickness /. 2.0
+  let half_thick = thickness /. 2.0
   do_wu_line(
     canvas,
     start_x,
     end_x,
-    int.to_float(start_x),
     y0_ +. gradient *. { int.to_float(start_x) -. x0_ },
     gradient,
     steep,
@@ -216,22 +211,14 @@ pub fn fill_circle(
   radius: Float,
   colour: Rgba,
 ) -> Canvas {
-  case radius <=. 0.0 {
-    True -> canvas
-    False -> {
-      let x0 = float.round(cx -. radius -. 1.0)
-      let x1 = float.round(cx +. radius +. 1.0)
-      let y0 = float.round(cy -. radius -. 1.0)
-      let y1 = float.round(cy +. radius +. 1.0)
-      let xs = range(x0, x1)
-      range(y0, y1)
-      |> list.fold(canvas, fn(c, y) {
-        list.fold(xs, c, fn(c2, x) {
-          plot_disc_pixel(c2, x, y, cx, cy, radius, colour)
-        })
-      })
-    }
-  }
+  let x0 = float.round(cx -. radius -. 1.0)
+  let x1 = float.round(cx +. radius +. 1.0)
+  let y0 = float.round(cy -. radius -. 1.0)
+  let y1 = float.round(cy +. radius +. 1.0)
+  let xs = range(x0, x1)
+  use canvas, y <- list.fold(range(y0, y1), canvas)
+  use canvas, x <- list.fold(xs, canvas)
+  plot_disc_pixel(canvas, x, y, cx, cy, radius, colour)
 }
 
 fn plot_disc_pixel(
@@ -245,29 +232,13 @@ fn plot_disc_pixel(
 ) -> Canvas {
   let dx = int.to_float(x) +. 0.5 -. cx
   let dy = int.to_float(y) +. 0.5 -. cy
-  let dist = float_sqrt(dx *. dx +. dy *. dy)
-  let coverage = case dist <=. radius -. 0.5 {
-    True -> 1.0
-    False ->
-      case dist >=. radius +. 0.5 {
-        True -> 0.0
-        False -> radius +. 0.5 -. dist
-      }
-  }
+  // The sum of two squares is never negative, so the root always exists.
+  let distance = float.square_root(dx *. dx +. dy *. dy) |> result.unwrap(0.0)
+  // Above 1.0 inside the disc, which `with_alpha` clamps.
+  let coverage = radius +. 0.5 -. distance
   case coverage >. 0.0 {
     False -> canvas
     True -> put(canvas, x, y, color.with_alpha(colour, factor: coverage))
-  }
-}
-
-fn float_sqrt(value: Float) -> Float {
-  case value <=. 0.0 {
-    True -> 0.0
-    False ->
-      case float.square_root(value) {
-        Ok(v) -> v
-        Error(_) -> 0.0
-      }
   }
 }
 
@@ -341,7 +312,6 @@ fn do_wu_line(
   canvas: Canvas,
   major: Int,
   end_major: Int,
-  raw_major: Float,
   minor_centre: Float,
   gradient: Float,
   steep: Bool,
@@ -364,7 +334,6 @@ fn do_wu_line(
         updated,
         major + 1,
         end_major,
-        raw_major +. 1.0,
         minor_centre +. gradient,
         gradient,
         steep,
@@ -413,15 +382,5 @@ fn pixel_coverage(
   let pixel_hi = pixel_centre +. 0.5
   let band_lo = line_centre -. half_thick
   let band_hi = line_centre +. half_thick
-  let overlap_lo = float.max(pixel_lo, band_lo)
-  let overlap_hi = float.min(pixel_hi, band_hi)
-  let overlap = overlap_hi -. overlap_lo
-  case overlap <=. 0.0 {
-    True -> 0.0
-    False ->
-      case overlap >=. 1.0 {
-        True -> 1.0
-        False -> overlap
-      }
-  }
+  float.min(pixel_hi, band_hi) -. float.max(pixel_lo, band_lo)
 }

@@ -1070,7 +1070,7 @@ fn bar_rects(values: List(Float), options: BarOptions) -> List(Rect) {
   let y_max = float.max(hi, 0.0)
   use value, i <- list.index_map(values)
   let x = int.to_float(i) *. step +. margin
-  case lo == hi || y_max <=. y_min {
+  case lo == hi {
     // A constant series fills half the height instead of all of it, so it
     // does not look like the maximum of some wider range. Negative bars
     // hang from the top.

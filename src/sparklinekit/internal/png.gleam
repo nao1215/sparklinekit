@@ -30,32 +30,17 @@ pub fn encode(
   width width: Int,
   height height: Int,
 ) -> BitArray {
-  let actual_width = case width < 1 {
-    True -> 1
-    False -> width
-  }
-  let actual_height = case height < 1 {
-    True -> 1
-    False -> height
-  }
   let scanlines = build_scanlines(pixels)
   let ihdr =
-    list.append(
-      u32_bytes(actual_width),
-      list.append(u32_bytes(actual_height), [8, 6, 0, 0, 0]),
-    )
+    list.flatten([u32_bytes(width), u32_bytes(height), [8, 6, 0, 0, 0]])
   let idat = zlib_store(scanlines)
 
-  list.append(
+  list.flatten([
     png_signature,
-    list.append(
-      chunk(type_bytes: [73, 72, 68, 82], data_bytes: ihdr),
-      list.append(
-        chunk(type_bytes: [73, 68, 65, 84], data_bytes: idat),
-        chunk(type_bytes: [73, 69, 78, 68], data_bytes: []),
-      ),
-    ),
-  )
+    chunk(type_bytes: [73, 72, 68, 82], data_bytes: ihdr),
+    chunk(type_bytes: [73, 68, 65, 84], data_bytes: idat),
+    chunk(type_bytes: [73, 69, 78, 68], data_bytes: []),
+  ])
   |> byte_list_to_bit_array
 }
 
@@ -89,11 +74,7 @@ fn deflate_store_blocks(data: List(Int)) -> List(Int) {
 
 fn do_deflate_store_blocks(data: List(Int), acc: List(Int)) -> List(Int) {
   case data {
-    [] ->
-      case acc {
-        [] -> [1, 0, 0, 255, 255]
-        _ -> list.reverse(acc)
-      }
+    [] -> list.reverse(acc)
     _ -> {
       let #(chunk_bytes, rest) = take_bytes(data, 65_535, [])
       let final_flag = case rest {
