@@ -90,6 +90,12 @@ pub fn tiny_values_keep_their_order_test() {
   assert sparklinekit.blocks([5.0e-324, 1.0e-323]) == "▁█"
 }
 
+// One large end is enough for the range to overflow.
+pub fn ranges_with_one_large_end_do_not_overflow_test() {
+  assert sparklinekit.blocks([-1.7e308, 7.0e307, 0.0]) == "▁█▆"
+  assert sparklinekit.blocks([-7.0e307, 1.7e308, 0.0]) == "▁█▃"
+}
+
 // The smallest Floats lose their last bit when halved, so only large
 // ranges may be.
 pub fn smallest_floats_are_not_halved_test() {
