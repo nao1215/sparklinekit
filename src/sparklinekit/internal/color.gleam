@@ -7,6 +7,7 @@
 
 import gleam/float
 import gleam/int
+import gleam/list
 import gleam/result
 import gleam/string
 
@@ -85,20 +86,25 @@ const black: Rgba = Rgba(0, 0, 0, 255)
 const transparent: Rgba = Rgba(0, 0, 0, 0)
 
 /// Parse a `#RGB`, `#RGBA`, `#RRGGBB`, or `#RRGGBBAA` string into an
-/// `Rgba`. Returns `Error(Nil)` for any other shape.
+/// `Rgba`. Returns `Error(Nil)` for any other shape. A single digit `d`
+/// stands for `dd`, which is `d * 17`.
 fn parse_hex(value: String) -> Result(Rgba, Nil) {
   case string.starts_with(value, "#") {
     False -> Error(Nil)
-    True -> {
-      let body = string.drop_start(value, 1)
-      case string.length(body) {
-        3 -> short_hex(body, full_alpha: True)
-        4 -> short_hex(body, full_alpha: False)
-        6 -> long_hex(body, full_alpha: True)
-        8 -> long_hex(body, full_alpha: False)
-        _ -> Error(Nil)
+    True ->
+      case
+        string.drop_start(value, 1)
+        |> string.to_graphemes
+        |> list.try_map(parse_nibble)
+      {
+        Ok([r, g, b]) -> Ok(Rgba(r * 17, g * 17, b * 17, 255))
+        Ok([r, g, b, a]) -> Ok(Rgba(r * 17, g * 17, b * 17, a * 17))
+        Ok([r1, r0, g1, g0, b1, b0]) ->
+          Ok(Rgba(r1 * 16 + r0, g1 * 16 + g0, b1 * 16 + b0, 255))
+        Ok([r1, r0, g1, g0, b1, b0, a1, a0]) ->
+          Ok(Rgba(r1 * 16 + r0, g1 * 16 + g0, b1 * 16 + b0, a1 * 16 + a0))
+        Ok(_) | Error(Nil) -> Error(Nil)
       }
-    }
   }
 }
 
@@ -111,92 +117,41 @@ pub fn to_hex_rgba(rgba: Rgba) -> String {
 /// Multiply the alpha channel by `factor` (clamped to `[0.0, 1.0]`)
 /// to produce a translucent variant of `rgba`.
 pub fn with_alpha(rgba: Rgba, factor factor: Float) -> Rgba {
-  let Rgba(r, g, b, a) = rgba
-  let clamped = float.clamp(factor, min: 0.0, max: 1.0)
-  let new_a = float.round(int.to_float(a) *. clamped)
-  Rgba(r, g, b, new_a)
+  let factor = float.clamp(factor, min: 0.0, max: 1.0)
+  Rgba(..rgba, a: float.round(int.to_float(rgba.a) *. factor))
 }
 
-/// Alpha-blend `fg` over `bg` and return the resulting opaque
-/// (`a = 255`) pixel.  Both inputs are 8-bit RGBA.
-pub fn over(fg: Rgba, bg: Rgba) -> Rgba {
-  let Rgba(fr, fg_, fb, fa) = fg
-  let Rgba(br, bg_, bb, ba) = bg
-  let fa_f = int.to_float(fa) /. 255.0
-  let ba_f = int.to_float(ba) /. 255.0
-  let out_a_f = fa_f +. ba_f *. { 1.0 -. fa_f }
-  case out_a_f <=. 0.0 {
-    True -> Rgba(0, 0, 0, 0)
+/// Alpha-blend `front` over `back`. Both are 8-bit RGBA, and so is the
+/// result.
+pub fn over(front: Rgba, back: Rgba) -> Rgba {
+  let front_alpha = int.to_float(front.a) /. 255.0
+  let back_alpha = int.to_float(back.a) /. 255.0
+  let alpha = front_alpha +. back_alpha *. { 1.0 -. front_alpha }
+  let blend = fn(front_channel, back_channel) {
+    blend_channel(front_channel, back_channel, front_alpha, back_alpha, alpha)
+  }
+  case alpha <=. 0.0 {
+    True -> transparent
     False ->
       Rgba(
-        r: blend_channel(fr, br, fa_f, ba_f, out_a_f),
-        g: blend_channel(fg_, bg_, fa_f, ba_f, out_a_f),
-        b: blend_channel(fb, bb, fa_f, ba_f, out_a_f),
-        a: clamp_byte(float.round(out_a_f *. 255.0)),
+        r: blend(front.r, back.r),
+        g: blend(front.g, back.g),
+        b: blend(front.b, back.b),
+        a: float.round(alpha *. 255.0),
       )
   }
 }
 
 fn blend_channel(
-  fg_channel: Int,
-  bg_channel: Int,
-  fg_alpha: Float,
-  bg_alpha: Float,
-  out_alpha: Float,
+  front: Int,
+  back: Int,
+  front_alpha: Float,
+  back_alpha: Float,
+  alpha: Float,
 ) -> Int {
-  let fc = int.to_float(fg_channel)
-  let bc = int.to_float(bg_channel)
-  let blended =
-    { fc *. fg_alpha +. bc *. bg_alpha *. { 1.0 -. fg_alpha } } /. out_alpha
-  clamp_byte(float.round(blended))
-}
-
-fn short_hex(body: String, full_alpha full_alpha: Bool) -> Result(Rgba, Nil) {
-  case string.to_graphemes(body), full_alpha {
-    [r, g, b], True -> {
-      use r_v <- result.try(parse_nibble(r))
-      use g_v <- result.try(parse_nibble(g))
-      use b_v <- result.try(parse_nibble(b))
-      Ok(Rgba(expand(r_v), expand(g_v), expand(b_v), 255))
-    }
-    [r, g, b, a], False -> {
-      use r_v <- result.try(parse_nibble(r))
-      use g_v <- result.try(parse_nibble(g))
-      use b_v <- result.try(parse_nibble(b))
-      use a_v <- result.try(parse_nibble(a))
-      Ok(Rgba(expand(r_v), expand(g_v), expand(b_v), expand(a_v)))
-    }
-    _, _ -> Error(Nil)
-  }
-}
-
-fn long_hex(body: String, full_alpha full_alpha: Bool) -> Result(Rgba, Nil) {
-  case full_alpha {
-    True -> {
-      use r <- result.try(parse_byte(string.slice(body, 0, 2)))
-      use g <- result.try(parse_byte(string.slice(body, 2, 2)))
-      use b <- result.try(parse_byte(string.slice(body, 4, 2)))
-      Ok(Rgba(r, g, b, 255))
-    }
-    False -> {
-      use r <- result.try(parse_byte(string.slice(body, 0, 2)))
-      use g <- result.try(parse_byte(string.slice(body, 2, 2)))
-      use b <- result.try(parse_byte(string.slice(body, 4, 2)))
-      use a <- result.try(parse_byte(string.slice(body, 6, 2)))
-      Ok(Rgba(r, g, b, a))
-    }
-  }
-}
-
-fn parse_byte(pair: String) -> Result(Int, Nil) {
-  case string.to_graphemes(pair) {
-    [hi, lo] -> {
-      use hi_v <- result.try(parse_nibble(hi))
-      use lo_v <- result.try(parse_nibble(lo))
-      Ok(hi_v * 16 + lo_v)
-    }
-    _ -> Error(Nil)
-  }
+  let front = int.to_float(front) *. front_alpha
+  let back = int.to_float(back) *. back_alpha *. { 1.0 -. front_alpha }
+  float.round({ front +. back } /. alpha)
 }
 
 fn parse_nibble(grapheme: String) -> Result(Int, Nil) {
@@ -221,18 +176,6 @@ fn parse_nibble(grapheme: String) -> Result(Int, Nil) {
   }
 }
 
-fn expand(nibble: Int) -> Int {
-  nibble * 16 + nibble
-}
-
-fn two_hex(value: Int) -> String {
-  let s = int.to_base16(clamp_byte(value))
-  case string.length(s) {
-    1 -> "0" <> string.lowercase(s)
-    _ -> string.lowercase(s)
-  }
-}
-
-fn clamp_byte(value: Int) -> Int {
-  int.clamp(value, min: 0, max: 255)
+fn two_hex(channel: Int) -> String {
+  int.to_base16(channel) |> string.lowercase |> string.pad_start(2, "0")
 }
