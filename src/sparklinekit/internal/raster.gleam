@@ -42,12 +42,11 @@ fn put(canvas: Canvas, x: Int, y: Int, colour: Rgba) -> Canvas {
   case in_bounds(canvas, x, y) {
     False -> canvas
     True -> {
-      let existing = current_at(canvas, x, y)
-      let blended = color.over(colour, existing)
       let row = case dict.get(canvas.pixels, y) {
-        Ok(r) -> r
-        Error(_) -> dict.new()
+        Ok(row) -> row
+        Error(Nil) -> dict.new()
       }
+      let blended = color.over(colour, pixel_at(row, x, canvas.background))
       let row = dict.insert(row, x, blended)
       Canvas(..canvas, pixels: dict.insert(canvas.pixels, y, row))
     }
@@ -265,14 +264,8 @@ pub fn to_grid(canvas: Canvas) -> List(List(Rgba)) {
   range(0, canvas.height - 1)
   |> list.map(fn(y) {
     case dict.get(canvas.pixels, y) {
-      Error(_) -> list.map(xs, fn(_) { canvas.background })
-      Ok(row) ->
-        list.map(xs, fn(x) {
-          case dict.get(row, x) {
-            Ok(c) -> c
-            Error(_) -> canvas.background
-          }
-        })
+      Error(Nil) -> list.map(xs, fn(_) { canvas.background })
+      Ok(row) -> list.map(xs, pixel_at(row, _, canvas.background))
     }
   })
 }
@@ -293,14 +286,10 @@ fn do_range(current: Int, lo: Int, acc: List(Int)) -> List(Int) {
   }
 }
 
-fn current_at(canvas: Canvas, x: Int, y: Int) -> Rgba {
-  case dict.get(canvas.pixels, y) {
-    Error(_) -> canvas.background
-    Ok(row) ->
-      case dict.get(row, x) {
-        Ok(c) -> c
-        Error(_) -> canvas.background
-      }
+fn pixel_at(row: Dict(Int, Rgba), x: Int, background: Rgba) -> Rgba {
+  case dict.get(row, x) {
+    Ok(colour) -> colour
+    Error(Nil) -> background
   }
 }
 
